@@ -1,6 +1,6 @@
 # SIMPLE-DEPLOY PRIVATE v1 — extension design
 
-**Status: design and publication guard; not activated.** Reuse the existing shared workflow, immutable registry digest, static host allowlist and per-target reconciler. Do not introduce a second deploy engine or change the proven public consumer path.
+**Status: private candidate publication source; canary and runtime integration pending. Production promotion is disabled for private candidates.** Reuse the existing shared workflow, immutable registry digest, static host allowlist and per-target reconciler. Do not introduce a second deploy engine or change the proven public consumer path.
 
 ## Normal operating contract
 
@@ -8,9 +8,9 @@ After one-time reviewed private target activation, one ordinary eligible merge i
 
 ## Shared GitHub-side work
 
-- Bind private callers to repository event visibility and existing private-read-only profile. The source guard in this revision deliberately rejects private publication before registry login. Manifest/schema validation still accepts the reserved profile.
+- Bind private callers to repository event visibility and existing private-read-only profile. The private lane builds and audits locally on a hosted ARM64 runner before registry login. It requires fresh private repository status and an existing private container package with matching owner, name, type and positive package ID. It publishes only the exact SHA tag, pulls its digest back, and checks the audited config and package ID again. Missing package is not permission to create one.
 - Implement reviewed private package identity and **visibility proof before any push of private source**, including first publication and existing-name collision. Repository privacy does not establish package privacy. Do not change visibility or create/modify access policy automatically. Verify documented API support with synthetic tests and a separately authorized private canary; missing/403/404/ambiguous evidence fails closed. Never fall back to a public package. No private source, identity, registry credentials or private runtime evidence in public shared repository/CI logs/issues.
-- Use caller GITHUB_TOKEN with contents:read and packages:write only on hosted runner. Build once; test and audit the exact candidate before promotion; exact digest and source label must survive transport. Support reviewed fixed application build/test profile (including base-image binding and exact-candidate inventory where required); no arbitrary host commands or secrets passed through manifests. Keep the existing public workflow unchanged for existing pinned public consumers. Reuse shared concurrency/promotion/receipt logic, not copy it into consumers.
+- Use caller GITHUB_TOKEN with contents:read and packages:write only on hosted runner. Build once; test and audit the exact candidate before promotion; exact digest and source label must survive transport. Initial fixed profile: self-contained Python/Alpine ARM64 Dockerfile with pinned default base, nonroot 65534:65534, embedded synthetic unittest suite, default-disabled entrypoint and matching image/rootfs inventories. Consumer-specific test-count and dependency pin requirements stay in its CI. Other application classes need reviewed profiles; no arbitrary host commands or secrets passed through manifests. Keep the existing public workflow unchanged for existing pinned public consumers. Reuse shared concurrency/promotion/receipt logic, not copy it into consumers.
 - Classification must consider the complete proven production baseline to candidate; unknown, schema-changing, credential, trust/network or destructive work is not ordinary. Make deployment success mean host receipt, not just registry promotion or HTTP 200.
 
 ## Trusted runtime work (separate source lane)
@@ -36,4 +36,4 @@ For Unix-socket-only applications, extend fixed health verification to the revie
 - https://www.reddit.com/r/SelfHosting/comments/1w2u25d/ci_pipeline/ (community comparison; not security authority)
 - https://www.reddit.com/r/selfhosted/comments/1s4row4/docker_registry_selfhosting/ (community experience; not proof of implementation)
 
-No actual private registry publication, credentials, permissions, host install, target activation, consumer adoption or deployment in this source revision.
+The private-candidate receipt has a separate schema and no production pointer. The user-package REST endpoint documentation describes public packages, so authenticated private response behavior is not proven. A denied or ambiguous response fails closed; validate with a separately approved private canary before adoption. The next runtime integration must supply full-range release eligibility and exact health receipts before private production promotion is enabled. No actual publication, credentials, permissions, host install, activation or deployment in this source revision.

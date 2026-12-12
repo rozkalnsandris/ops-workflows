@@ -20,7 +20,7 @@ Use this profile only when the service fits the ordinary SIMPLE-DEPLOY v1 envelo
 - persistent volumes are explicitly named;
 - ordinary deploy does not require database/schema/data mutation, destructive recovery, secrets/permissions, Cloudflare/DNS/network mutation, private-provider activation, or unrelated host control.
 
-If any of those conditions do not hold, do not stretch the template into a new deployment engine. Classify the consumer separately. Private consumers follow the [PRIVATE extension design](SIMPLE_DEPLOY_PRIVATE_V1.md); its source guard is not a functional private deployment path yet.
+If any of those conditions do not hold, do not stretch the template into a new deployment engine. Classify the consumer separately. Private consumers follow the [PRIVATE extension design](SIMPLE_DEPLOY_PRIVATE_V1.md); its candidate publication source requires an existing verified private package, exact-image audits, a private canary and a separate trusted runtime activation; no private production promotion yet.
 
 ## 2. Copy the two consumer surfaces
 

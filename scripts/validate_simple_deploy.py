@@ -156,6 +156,22 @@ def validate_manifest(manifest: dict[str, Any], expected_repository: str | None 
     }
 
 
+def validate_publication_profile(outputs: dict[str, str], repository_private: str) -> None:
+    """Fail closed before publication until private end-to-end admission is implemented.
+
+    Repository visibility is event metadata, not a consumer-controlled manifest field.
+    A valid manifest alone never authorizes publishing a private repository image.
+    """
+    require(repository_private in {"true", "false"}, "repository visibility is unknown")
+    profile = outputs.get("pull_profile")
+    if repository_private == "true":
+        require(profile == "private-read-only", "private repository requires private-read-only")
+    require(profile != "private-read-only",
+            "private publication reserved until reviewed private registry and runtime admission")
+    require(profile == "public-anonymous-pull" and repository_private == "false",
+            "publication profile is not eligible")
+
+
 def load_object(path: Path) -> dict[str, Any]:
     require(path.is_file(), f"missing file: {path}")
     value = json.loads(path.read_text(encoding="utf-8"))
@@ -201,6 +217,19 @@ def validate_policy(policy: dict[str, Any]) -> None:
     require(manifest["runtime_class"] == "rpi5-compose", "runtime class changed")
     require(manifest["image_must_match_consumer_repository"] is True, "GHCR caller binding weakened")
     require(set(manifest["required_forbidden_operations"]) == FORBIDDEN_OPERATIONS, "sensitive-operation exclusions changed")
+
+    private = policy["private_delivery"]
+    require(private == {
+        "status": "DESIGN_AND_SOURCE_GUARD_NOT_ACTIVE",
+        "private_repository_requires_private_pull_profile": True,
+        "private_publication_enabled": False,
+        "package_visibility_verified_before_publication": True,
+        "exact_candidate_tests_and_audits_before_promotion": True,
+        "host_read_only_auth_contract_required": True,
+        "unix_socket_health_requires_reviewed_target_profile": True,
+        "one_time_activation_required": True,
+        "sensitive_operations_separately_gated": True,
+    }, "private delivery policy drift")
 
     boundaries = policy["boundaries"]
     for key in (
@@ -258,6 +287,8 @@ def validate_reusable_workflow(text: str) -> None:
         "JOB_CONTEXT_JSON: ${{ toJSON(job) }}",
         "workflow_repository",
         "workflow_sha",
+        "REPOSITORY_PRIVATE: ${{ toJSON(github.event.repository.private) }}",
+        '--publication-repository-private "${REPOSITORY_PRIVATE}"',
         "repository: ${{ steps.shared_identity.outputs.repository }}",
         "ref: ${{ steps.shared_identity.outputs.sha }}",
         "environment: production",
@@ -345,6 +376,7 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, help="validate one consumer manifest")
     parser.add_argument("--expected-repository", help="bind manifest to the caller repository")
     parser.add_argument("--github-output", type=Path, help="append validated public-safe manifest outputs")
+    parser.add_argument("--publication-repository-private", help="trusted event private boolean for publication admission")
     args = parser.parse_args()
 
     try:
@@ -354,6 +386,8 @@ def main() -> int:
         if args.manifest:
             manifest = load_object(args.manifest)
             outputs = validate_manifest(manifest, args.expected_repository)
+            if args.publication_repository_private is not None:
+                validate_publication_profile(outputs, args.publication_repository_private)
             if args.github_output:
                 write_github_outputs(args.github_output, outputs)
             print("SIMPLE_DEPLOY_CONSUMER_MANIFEST=PASS")

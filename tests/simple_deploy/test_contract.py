@@ -11,6 +11,7 @@ from scripts.validate_simple_deploy import (ValidationError, validate_manifest,
                                             validate_publication_profile, validate_root)
 
 from scripts.private_candidate import package_identity, pushed_digest, verify_audits
+from tests.simple_deploy.test_release_classifier import ReleaseClassifierTests  # noqa: F401; shared CI discovery
 
 ROOT = Path(__file__).resolve().parents[2]
 

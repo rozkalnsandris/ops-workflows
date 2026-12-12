@@ -87,9 +87,11 @@ Steady-state production reconciliation belongs in the consuming project's truste
 
 For the RPi5 architecture, Remote Desktop Commander is an owner-controlled bootstrap, recovery, convergence and maintenance transport only. It is not the steady-state merge detector, authorization store, generic privileged command bridge, or production source of truth.
 
-This shared contract does not introduce an inbound public RPi5 webhook, a persistent self-hosted public-repository Actions deployment runner, PAT classic, generic SSH command transport, or arbitrary remote shell authority.
+This shared contract does not introduce an inbound public RPi5 webhook, a persistent self-hosted public-repository Actions deployment runner, general PAT classic authentication, generic SSH command transport, or arbitrary remote shell authority. The sole narrow PAT classic exception is the separately reviewed SIMPLE-DEPLOY `private-read-only` host pull profile described below.
 
 Prefer least-privilege GitHub App installation authentication with short-lived installation tokens where repository-local architecture requires GitHub reads.
+
+For authenticated GHCR container pulls outside Actions only, the PRIVATE extension permits a dedicated package-reader PAT classic with exactly `read:packages`, finite expiry and owner-controlled rotation/revocation. Require independently reviewed package-level access limited to the intended target, a protected isolated host credential profile, and a separate explicit credential/activation authorization. No `repo`, write/delete package scopes, general GitHub API authentication, workflow/manifest token inputs, or anonymous/broader credential fallback. Public pull profiles remain anonymous. Source policy does not create credentials, change permissions, or grant production activation. See [PRIVATE extension](SIMPLE_DEPLOY_PRIVATE_V1.md).
 
 ## 9. `GITHUB-ONLY / LIVE-ALL` compatibility
 

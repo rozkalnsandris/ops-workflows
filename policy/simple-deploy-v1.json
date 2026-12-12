@@ -116,14 +116,15 @@
     "first_canary_issue": 142
   },
   "private_delivery": {
-    "status": "DESIGN_AND_SOURCE_GUARD_NOT_ACTIVE",
+    "status": "PRIVATE_CANDIDATE_SOURCE_CANARY_REQUIRED",
     "private_repository_requires_private_pull_profile": true,
-    "private_publication_enabled": false,
+    "private_publication_enabled": true,
     "package_visibility_verified_before_publication": true,
     "exact_candidate_tests_and_audits_before_promotion": true,
     "host_read_only_auth_contract_required": true,
     "unix_socket_health_requires_reviewed_target_profile": true,
     "one_time_activation_required": true,
-    "sensitive_operations_separately_gated": true
+    "sensitive_operations_separately_gated": true,
+    "private_production_promotion_enabled": false
   }
 }

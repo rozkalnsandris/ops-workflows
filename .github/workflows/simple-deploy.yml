@@ -137,7 +137,7 @@ jobs:
   publish:
     name: Build, publish, and promote immutable image
     needs: validate
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.validate.outputs.pull_profile == 'private-read-only' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     environment: production
     permissions:
@@ -170,6 +170,7 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "${SOURCE_SHA}" ]] || { echo 'publication source drifted from source_sha' >&2; exit 1; }
 
       - name: Set up ARM64 emulation
+        if: needs.validate.outputs.pull_profile == 'public-anonymous-pull'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
@@ -178,6 +179,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Authenticate GHCR for publication only
+        if: needs.validate.outputs.pull_profile == 'public-anonymous-pull'
         env:
           GHCR_TOKEN: ${{ github.token }}
           GHCR_ACTOR: ${{ github.actor }}
@@ -187,7 +189,8 @@ jobs:
           printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io --username "${GHCR_ACTOR}" --password-stdin >/dev/null
 
       - name: Build once and publish exact source tag
-        id: build
+        if: needs.validate.outputs.pull_profile == 'public-anonymous-pull'
+        id: build_public
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           SHARED_SHA: ${{ needs.validate.outputs.shared_sha }}
@@ -226,7 +229,98 @@ jobs:
               handle.write(f"digest={digest}\n")
           PY
 
+      - name: Build private candidate locally
+        if: needs.validate.outputs.pull_profile == 'private-read-only'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          SHARED_SHA: ${{ needs.validate.outputs.shared_sha }}
+          TARGET_ALIAS: ${{ needs.validate.outputs.target_alias }}
+          BUILD_CONTEXT: ${{ needs.validate.outputs.build_context }}
+          DOCKERFILE: ${{ needs.validate.outputs.dockerfile }}
+          REPOSITORY: ${{ needs.validate.outputs.repository }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(uname -m)" = aarch64
+          docker buildx build --platform linux/arm64 --load \
+            --file "$DOCKERFILE" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
+            --label "io.rozkalns.simple-deploy.target=$TARGET_ALIAS" \
+            --label "io.rozkalns.simple-deploy.shared-revision=$SHARED_SHA" \
+            --tag simple-deploy-private:ci "$BUILD_CONTEXT"
+
+      - name: Check out private verification code after candidate build
+        if: needs.validate.outputs.pull_profile == 'private-read-only'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.validate.outputs.shared_repository }}
+          ref: ${{ needs.validate.outputs.shared_sha }}
+          path: .simple-deploy-shared
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify exact private candidate and both audit inventories
+        if: needs.validate.outputs.pull_profile == 'private-read-only'
+        env:
+          SHARED_SHA: ${{ needs.validate.outputs.shared_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git -C .simple-deploy-shared rev-parse HEAD)" = "$SHARED_SHA"
+          bash .simple-deploy-shared/scripts/audit_private_candidate.sh
+
+      - name: Prove existing private package and publish audited candidate
+        if: needs.validate.outputs.pull_profile == 'private-read-only'
+        id: build_private
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+          REPOSITORY: ${{ needs.validate.outputs.repository }}
+          IMAGE: ${{ needs.validate.outputs.image }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          owner=${REPOSITORY%%/*}
+          package=${IMAGE##*/}
+          proof="$RUNNER_TEMP/simple-deploy-private-package.json"
+          test "$(gh api "repos/$REPOSITORY" --jq .private)" = true
+          gh api "users/$owner/packages/container/$package" > "$proof"
+          package_id=$(python3 .simple-deploy-shared/scripts/private_candidate.py package "$REPOSITORY" "$proof")
+          expected=$(cat "$RUNNER_TEMP/simple-deploy-private-config-id")
+          test "$(docker image inspect simple-deploy-private:ci --format '{{.Id}}')" = "$expected"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin >/dev/null
+          docker tag "$expected" "${IMAGE}:${SOURCE_SHA}"
+          docker push "${IMAGE}:${SOURCE_SHA}" | tee "$RUNNER_TEMP/simple-deploy-private-push.log"
+          digest=$(python3 .simple-deploy-shared/scripts/private_candidate.py digest "$SOURCE_SHA" "$RUNNER_TEMP/simple-deploy-private-push.log")
+          docker pull --platform linux/arm64 "${IMAGE}@${digest}"
+          test "$(docker image inspect "${IMAGE}@${digest}" --format '{{.Id}}')" = "$expected"
+          test "$(gh api "repos/$REPOSITORY" --jq .private)" = true
+          gh api "users/$owner/packages/container/$package" > "$proof"
+          test "$(python3 .simple-deploy-shared/scripts/private_candidate.py package "$REPOSITORY" "$proof")" = "$package_id"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Bind selected exact digest
+        id: build
+        env:
+          PROFILE: ${{ needs.validate.outputs.pull_profile }}
+          PUBLIC_DIGEST: ${{ steps.build_public.outputs.digest }}
+          PRIVATE_DIGEST: ${{ steps.build_private.outputs.digest }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          case "$PROFILE" in
+            public-anonymous-pull) test -z "$PRIVATE_DIGEST"; digest=$PUBLIC_DIGEST ;;
+            private-read-only) test -z "$PUBLIC_DIGEST"; digest=$PRIVATE_DIGEST ;;
+            *) exit 1 ;;
+          esac
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
       - name: Advance production discovery pointer to exact digest
+        if: needs.validate.outputs.pull_profile == 'public-anonymous-pull'
         env:
           IMAGE: ${{ needs.validate.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -279,14 +373,16 @@ jobs:
 
           image = os.environ["IMAGE"]
           digest = os.environ["DIGEST"]
+          private = os.environ["PULL_PROFILE"] == "private-read-only"
+          pointer = "" if private else f"{image}:production"
           intent = {
-              "schema": "rozkalns.simple-deploy.intent.v1",
+              "schema": "rozkalns.simple-deploy.private-candidate.v1" if private else "rozkalns.simple-deploy.intent.v1",
               "consumer_repository": os.environ["CONSUMER_REPOSITORY"],
               "source_sha": os.environ["SOURCE_SHA"],
               "image": image,
               "digest": digest,
               "image_ref": f"{image}@{digest}",
-              "production_pointer": f"{image}:production",
+              "production_pointer": pointer or None,
               "target_alias": os.environ["TARGET_ALIAS"],
               "manifest_sha256": os.environ["MANIFEST_SHA256"],
               "registry_pull_profile": os.environ["PULL_PROFILE"],
@@ -310,12 +406,12 @@ jobs:
               handle.write(f"image={image}\n")
               handle.write(f"image_digest={digest}\n")
               handle.write(f"image_ref={image}@{digest}\n")
-              handle.write(f"production_pointer={image}:production\n")
+              handle.write(f"production_pointer={pointer}\n")
               handle.write(f"target_alias={intent['target_alias']}\n")
               handle.write(f"intent_json={canonical}\n")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           with summary.open("a", encoding="utf-8") as handle:
-              handle.write("## SIMPLE-DEPLOY v1 intent\n\n")
+              handle.write("## Private candidate published; no production promotion\n\n" if private else "## SIMPLE-DEPLOY v1 intent\n\n")
               handle.write("The mutable `production` tag is discovery only. The immutable digest below is the deployment identity.\n\n")
               handle.write("```json\n")
               handle.write(json.dumps(intent, sort_keys=True, indent=2))

@@ -157,19 +157,10 @@ def validate_manifest(manifest: dict[str, Any], expected_repository: str | None 
 
 
 def validate_publication_profile(outputs: dict[str, str], repository_private: str) -> None:
-    """Fail closed before publication until private end-to-end admission is implemented.
-
-    Repository visibility is event metadata, not a consumer-controlled manifest field.
-    A valid manifest alone never authorizes publishing a private repository image.
-    """
+    """Bind the candidate publication lane to trusted caller visibility."""
     require(repository_private in {"true", "false"}, "repository visibility is unknown")
-    profile = outputs.get("pull_profile")
-    if repository_private == "true":
-        require(profile == "private-read-only", "private repository requires private-read-only")
-    require(profile != "private-read-only",
-            "private publication reserved until reviewed private registry and runtime admission")
-    require(profile == "public-anonymous-pull" and repository_private == "false",
-            "publication profile is not eligible")
+    expected = "private-read-only" if repository_private == "true" else "public-anonymous-pull"
+    require(outputs.get("pull_profile") == expected, f"repository visibility requires {expected}")
 
 
 def load_object(path: Path) -> dict[str, Any]:
@@ -220,9 +211,10 @@ def validate_policy(policy: dict[str, Any]) -> None:
 
     private = policy["private_delivery"]
     require(private == {
-        "status": "DESIGN_AND_SOURCE_GUARD_NOT_ACTIVE",
+        "status": "PRIVATE_CANDIDATE_SOURCE_CANARY_REQUIRED",
         "private_repository_requires_private_pull_profile": True,
-        "private_publication_enabled": False,
+        "private_publication_enabled": True,
+        "private_production_promotion_enabled": False,
         "package_visibility_verified_before_publication": True,
         "exact_candidate_tests_and_audits_before_promotion": True,
         "host_read_only_auth_contract_required": True,
@@ -293,6 +285,9 @@ def validate_reusable_workflow(text: str) -> None:
         "ref: ${{ steps.shared_identity.outputs.sha }}",
         "environment: production",
         "group: simple-deploy-${{ needs.validate.outputs.target_alias }}",
+        "Verify exact private candidate and both audit inventories",
+        "Prove existing private package and publish audited candidate",
+        "rozkalns.simple-deploy.private-candidate.v1",
         "cancel-in-progress: false",
         "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
         "--metadata-file",

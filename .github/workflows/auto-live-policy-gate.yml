@@ -71,8 +71,28 @@ jobs:
           for key in ('ops_workflows_executes_production', 'inbound_public_rpi5_webhook', 'persistent_self_hosted_public_repo_actions_deploy_runner', 'generic_ssh_command_transport', 'arbitrary_remote_shell_authority'):
               if boundary.get(key) is not False:
                   raise SystemExit(f'execution boundary changed: {key}')
-          if policy.get('credentials', {}).get('pat_classic') is not False:
-              raise SystemExit('PAT classic must remain forbidden')
+          credentials = policy.get('credentials', {})
+          if credentials.get('pat_classic') is not False:
+              raise SystemExit('general PAT classic use must remain forbidden')
+          expected_exception = {
+              'status': 'SOURCE_POLICY_ONLY_SEPARATE_ACTIVATION_REQUIRED',
+              'profile': 'private-read-only',
+              'registry': 'ghcr.io',
+              'executor': 'RPi5_main',
+              'token_type': 'PAT_CLASSIC',
+              'allowed_scopes': ['read:packages'],
+              'purpose': 'PULL_ALLOWLISTED_PRIVATE_CONTAINER_IMAGE',
+              'dedicated_package_reader_required': True,
+              'package_access_bound_to_reviewed_target': True,
+              'finite_expiry_and_rotation_required': True,
+              'isolated_host_credential_profile_required': True,
+              'anonymous_or_broader_token_fallback': False,
+              'workflow_or_manifest_receives_token': False,
+              'credential_creation_or_permission_change_authorized': False,
+              'standing_activation_authorized': False,
+          }
+          if credentials.get('private_ghcr_pull_exception') != expected_exception:
+              raise SystemExit('private GHCR pull-only exception contract drift')
           if policy.get('consumer_reference', {}).get('immutable_exact_commit_sha_required_for_production_policy') is not True:
               raise SystemExit('immutable consumer pin changed')
 

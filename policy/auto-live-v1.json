@@ -75,7 +75,26 @@
   },
   "credentials": {
     "prefer_short_lived_github_app_installation_token": true,
-    "pat_classic": false
+    "pat_classic": false,
+    "private_ghcr_pull_exception": {
+      "status": "SOURCE_POLICY_ONLY_SEPARATE_ACTIVATION_REQUIRED",
+      "profile": "private-read-only",
+      "registry": "ghcr.io",
+      "executor": "RPi5_main",
+      "token_type": "PAT_CLASSIC",
+      "allowed_scopes": [
+        "read:packages"
+      ],
+      "purpose": "PULL_ALLOWLISTED_PRIVATE_CONTAINER_IMAGE",
+      "dedicated_package_reader_required": true,
+      "package_access_bound_to_reviewed_target": true,
+      "finite_expiry_and_rotation_required": true,
+      "isolated_host_credential_profile_required": true,
+      "anonymous_or_broader_token_fallback": false,
+      "workflow_or_manifest_receives_token": false,
+      "credential_creation_or_permission_change_authorized": false,
+      "standing_activation_authorized": false
+    }
   },
   "consumer_reference": {
     "immutable_exact_commit_sha_required_for_production_policy": true,

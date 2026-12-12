@@ -7,6 +7,11 @@ on:
         description: Exact merged caller SHA to build and publish
         required: true
         type: string
+      private_bootstrap_image:
+        description: Explicit manual one-time synthetic package bootstrap; exact GHCR image after owner absence check
+        required: false
+        type: string
+        default: ''
     outputs:
       image:
         description: Caller-bound GHCR image identity
@@ -135,6 +140,7 @@ jobs:
             --github-output "${GITHUB_OUTPUT}"
 
   publish:
+    if: inputs.private_bootstrap_image == ''
     name: Build, publish, and promote immutable image
     needs: validate
     runs-on: ${{ needs.validate.outputs.pull_profile == 'private-read-only' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -417,3 +423,83 @@ jobs:
               handle.write(json.dumps(intent, sort_keys=True, indent=2))
               handle.write("\n```\n")
           PY
+
+  bootstrap:
+    name: Create synthetic private package marker only
+    if: inputs.private_bootstrap_image != ''
+    needs: validate
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: simple-deploy-${{ needs.validate.outputs.target_alias }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out immutable shared bootstrap verifier only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.validate.outputs.shared_repository }}
+          ref: ${{ needs.validate.outputs.shared_sha }}
+          path: .simple-deploy-shared
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify explicit bootstrap gate and publish only synthetic marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+          REPOSITORY: ${{ needs.validate.outputs.repository }}
+          IMAGE: ${{ needs.validate.outputs.image }}
+          REQUESTED: ${{ inputs.private_bootstrap_image }}
+          PROFILE: ${{ needs.validate.outputs.pull_profile }}
+          EVENT: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          ATTEMPT: ${{ github.run_attempt }}
+          RUN_ID: ${{ github.run_id }}
+          SHARED_SHA: ${{ needs.validate.outputs.shared_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(git -C .simple-deploy-shared rev-parse HEAD)" = "$SHARED_SHA"
+          test "$(uname -m)" = aarch64
+          owner=${REPOSITORY%%/*}
+          package=${IMAGE##*/}
+          repo_proof="$RUNNER_TEMP/simple-deploy-bootstrap-repository.json"
+          probe="$RUNNER_TEMP/simple-deploy-bootstrap-probe"
+          package_proof="$RUNNER_TEMP/simple-deploy-bootstrap-package.json"
+          push_log="$RUNNER_TEMP/simple-deploy-bootstrap-push"
+          gh api "repos/$REPOSITORY" > "$repo_proof"
+          if gh api --include "users/$owner/packages/container/$package" > "$probe" 2>/dev/null; then
+            echo 'Bootstrap refused: existing package or unexpected success' >&2
+            exit 1
+          fi
+          tag=$(python3 .simple-deploy-shared/scripts/private_candidate.py bootstrap-plan \
+            "$REPOSITORY" "$IMAGE" "$REQUESTED" "$PROFILE" "$EVENT" "$ATTEMPT" \
+            "$RUN_ID" "$EVENT_REF" "$repo_proof" "$probe")
+          # stdin Dockerfile, no filesystem context, application bytes or runnable command.
+          docker buildx build --platform linux/arm64 --load --provenance=false --sbom=false \
+            --tag "$IMAGE:$tag" - <<'DOCKERFILE'
+          FROM scratch
+          LABEL io.rozkalns.simple-deploy.bootstrap="synthetic-only"
+          USER 65534:65534
+          DOCKERFILE
+          expected=$(docker image inspect "$IMAGE:$tag" --format '{{.Id}}')
+          [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin >/dev/null
+          docker push "$IMAGE:$tag" > "$push_log"
+          digest=$(python3 .simple-deploy-shared/scripts/private_candidate.py bootstrap-digest "$tag" "$push_log")
+          gh api "users/$owner/packages/container/$package" > "$package_proof"
+          package_id=$(python3 .simple-deploy-shared/scripts/private_candidate.py package "$REPOSITORY" "$package_proof")
+          docker pull --platform linux/arm64 "$IMAGE@$digest" >/dev/null
+          test "$(docker image inspect "$IMAGE@$digest" --format '{{.Id}}')" = "$expected"
+          gh api "repos/$REPOSITORY" > "$repo_proof"
+          test "$(python3 .simple-deploy-shared/scripts/private_candidate.py bootstrap-plan \
+            "$REPOSITORY" "$IMAGE" "$REQUESTED" "$PROFILE" "$EVENT" "$ATTEMPT" \
+            "$RUN_ID" "$EVENT_REF" "$repo_proof" "$probe")" = "$tag"
+          gh api "users/$owner/packages/container/$package" > "$package_proof"
+          test "$(python3 .simple-deploy-shared/scripts/private_candidate.py package "$REPOSITORY" "$package_proof")" = "$package_id"
+          echo 'Synthetic package marker verified; no deployment intent or production pointer'

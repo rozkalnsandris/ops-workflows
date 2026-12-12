@@ -223,6 +223,21 @@ def validate_policy(policy: dict[str, Any]) -> None:
         "sensitive_operations_separately_gated": True,
     }, "private delivery policy drift")
 
+    require(policy["private_package_bootstrap"] == {
+        "status": "SOURCE_ONLY_OWNER_BOOTSTRAP_REQUIRED",
+        "default_disabled": True,
+        "explicit_manual_dispatch_only": True,
+        "first_attempt_only": True,
+        "independent_owner_absence_check_required": True,
+        "api_404_alone_proves_absence": False,
+        "synthetic_marker_only": True,
+        "private_application_bytes_allowed": False,
+        "positive_private_identity_after_push_required": True,
+        "production_pointer_or_intent_allowed": False,
+        "automatic_permission_change_allowed": False,
+        "automatic_retry_allowed": False,
+    }, "private package bootstrap policy drift")
+
     boundaries = policy["boundaries"]
     for key in (
         "ops_workflows_executes_rpi5_mutation",
@@ -285,6 +300,11 @@ def validate_reusable_workflow(text: str) -> None:
         "ref: ${{ steps.shared_identity.outputs.sha }}",
         "environment: production",
         "group: simple-deploy-${{ needs.validate.outputs.target_alias }}",
+        "private_bootstrap_image:",
+        "if: inputs.private_bootstrap_image == ''",
+        "if: inputs.private_bootstrap_image != ''",
+        "bootstrap-plan",
+        "FROM scratch",
         "Verify exact private candidate and both audit inventories",
         "Prove existing private package and publish audited candidate",
         "rozkalns.simple-deploy.private-candidate.v1",

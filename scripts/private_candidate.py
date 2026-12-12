@@ -26,9 +26,42 @@ def package_identity(repository, value):
     return package_id
 
 
+def bootstrap_plan(repository, image, requested, profile, event, attempt, run_id, ref,
+                   repository_metadata, package_probe):
+    """Owner-verified absence is a separate prerequisite; 404 alone proves nothing."""
+    check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*", repository)
+          is not None, "invalid repository")
+    check(image == "ghcr.io/" + repository.lower() and requested == image,
+          "bootstrap image binding mismatch")
+    check(profile == "private-read-only" and event == "workflow_dispatch"
+          and attempt == "1" and re.fullmatch(r"[1-9][0-9]*", run_id) is not None,
+          "bootstrap requires first explicit manual dispatch")
+    check(isinstance(repository_metadata, dict)
+          and repository_metadata.get("full_name") == repository
+          and repository_metadata.get("private") is True
+          and repository_metadata.get("visibility") == "private"
+          and isinstance(repository_metadata.get("default_branch"), str)
+          and bool(repository_metadata["default_branch"])
+          and ref == "refs/heads/" + repository_metadata["default_branch"],
+          "fresh private repository identity not verified")
+    lines = package_probe.splitlines()
+    check(bool(lines) and re.fullmatch(r"HTTP/(?:1\.[01]|2(?:\.0)?) 404(?: [^\r\n]*)?", lines[0])
+          is not None, "bootstrap package probe is not an explicit 404")
+    return "bootstrap-" + run_id
+
+
 def pushed_digest(tag, output):
     check(re.fullmatch(r"[a-f0-9]{40}", tag) is not None, "invalid source tag")
-    matches = re.findall(r"^" + tag + r": digest: (sha256:[a-f0-9]{64}) size: [0-9]+[ \t]*$",
+    return _tag_digest(tag, output)
+
+
+def bootstrap_digest(tag, output):
+    check(re.fullmatch(r"bootstrap-[1-9][0-9]*", tag) is not None, "invalid bootstrap tag")
+    return _tag_digest(tag, output)
+
+
+def _tag_digest(tag, output):
+    matches = re.findall(r"^" + re.escape(tag) + r": digest: (sha256:[a-f0-9]{64}) size: [0-9]+[ \t]*$",
                          output, flags=re.MULTILINE)
     check(len(matches) == 1, "push digest missing or ambiguous")
     return matches[0]
@@ -67,6 +100,13 @@ def main(args):
     if command == "package":
         repo, path = params
         print(package_identity(repo, json.loads(Path(path).read_text())))
+    elif command == "bootstrap-plan":
+        repo, image, requested, profile, event, attempt, run_id, ref, repo_path, probe_path = params
+        print(bootstrap_plan(repo, image, requested, profile, event, attempt, run_id, ref,
+                             json.loads(Path(repo_path).read_text()), Path(probe_path).read_text()))
+    elif command == "bootstrap-digest":
+        tag, path = params
+        print(bootstrap_digest(tag, Path(path).read_text()))
     elif command == "digest":
         tag, path = params
         print(pushed_digest(tag, Path(path).read_text()))

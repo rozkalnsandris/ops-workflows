@@ -126,5 +126,19 @@
     "one_time_activation_required": true,
     "sensitive_operations_separately_gated": true,
     "private_production_promotion_enabled": false
+  },
+  "private_package_bootstrap": {
+    "status": "SOURCE_ONLY_OWNER_BOOTSTRAP_REQUIRED",
+    "default_disabled": true,
+    "explicit_manual_dispatch_only": true,
+    "first_attempt_only": true,
+    "independent_owner_absence_check_required": true,
+    "api_404_alone_proves_absence": false,
+    "synthetic_marker_only": true,
+    "private_application_bytes_allowed": false,
+    "positive_private_identity_after_push_required": true,
+    "production_pointer_or_intent_allowed": false,
+    "automatic_permission_change_allowed": false,
+    "automatic_retry_allowed": false
   }
 }

@@ -124,12 +124,14 @@ jobs:
         id: manifest
         env:
           EXPECTED_REPOSITORY: ${{ github.repository }}
+          REPOSITORY_PRIVATE: ${{ toJSON(github.event.repository.private) }}
         shell: bash
         run: |
           set -Eeuo pipefail
           python3 .simple-deploy-shared/scripts/validate_simple_deploy.py \
             --manifest .simple-deploy.json \
             --expected-repository "${EXPECTED_REPOSITORY}" \
+            --publication-repository-private "${REPOSITORY_PRIVATE}" \
             --github-output "${GITHUB_OUTPUT}"
 
   publish:

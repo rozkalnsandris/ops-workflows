@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.validate_simple_deploy import ValidationError, validate_manifest, validate_root
+from scripts.validate_simple_deploy import (ValidationError, validate_manifest,
+                                            validate_publication_profile, validate_root)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -57,6 +58,29 @@ class SimpleDeployContractTests(unittest.TestCase):
         self.assertEqual(result["image"], "ghcr.io/rozkalnsandris/example-service")
         self.assertEqual(result["target_alias"], "example-service-rpi5")
         self.assertRegex(result["manifest_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_public_publication_remains_eligible(self) -> None:
+        validate_publication_profile(validate_manifest(valid_manifest()), "false")
+
+    def test_private_repository_cannot_use_public_profile(self) -> None:
+        with self.assertRaisesRegex(ValidationError, "requires private-read-only"):
+            validate_publication_profile(validate_manifest(valid_manifest()), "true")
+
+    def test_private_profile_reserved_until_runtime_contract(self) -> None:
+        manifest = valid_manifest()
+        manifest["registry"]["pull_profile"] = "private-read-only"
+        outputs = validate_manifest(manifest)
+        self.assertEqual(outputs["pull_profile"], "private-read-only")
+        for visibility in ("true", "false"):
+            with self.subTest(visibility=visibility):
+                with self.assertRaisesRegex(ValidationError, "private publication reserved"):
+                    validate_publication_profile(outputs, visibility)
+
+    def test_missing_or_unrecognized_visibility_fails_closed(self) -> None:
+        for visibility in ("", "null", "unknown", "True"):
+            with self.subTest(visibility=visibility):
+                with self.assertRaisesRegex(ValidationError, "visibility is unknown"):
+                    validate_publication_profile(validate_manifest(valid_manifest()), visibility)
 
     def test_unknown_command_field_fails_closed(self) -> None:
         manifest = valid_manifest()

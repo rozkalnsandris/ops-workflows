@@ -156,6 +156,13 @@ def validate_manifest(manifest: dict[str, Any], expected_repository: str | None 
     }
 
 
+def validate_publication_profile(outputs: dict[str, str], repository_private: str) -> None:
+    """Bind the candidate publication lane to trusted caller visibility."""
+    require(repository_private in {"true", "false"}, "repository visibility is unknown")
+    expected = "private-read-only" if repository_private == "true" else "public-anonymous-pull"
+    require(outputs.get("pull_profile") == expected, f"repository visibility requires {expected}")
+
+
 def load_object(path: Path) -> dict[str, Any]:
     require(path.is_file(), f"missing file: {path}")
     value = json.loads(path.read_text(encoding="utf-8"))
@@ -201,6 +208,35 @@ def validate_policy(policy: dict[str, Any]) -> None:
     require(manifest["runtime_class"] == "rpi5-compose", "runtime class changed")
     require(manifest["image_must_match_consumer_repository"] is True, "GHCR caller binding weakened")
     require(set(manifest["required_forbidden_operations"]) == FORBIDDEN_OPERATIONS, "sensitive-operation exclusions changed")
+
+    private = policy["private_delivery"]
+    require(private == {
+        "status": "PRIVATE_CANDIDATE_SOURCE_CANARY_REQUIRED",
+        "private_repository_requires_private_pull_profile": True,
+        "private_publication_enabled": True,
+        "private_production_promotion_enabled": False,
+        "package_visibility_verified_before_publication": True,
+        "exact_candidate_tests_and_audits_before_promotion": True,
+        "host_read_only_auth_contract_required": True,
+        "unix_socket_health_requires_reviewed_target_profile": True,
+        "one_time_activation_required": True,
+        "sensitive_operations_separately_gated": True,
+    }, "private delivery policy drift")
+
+    require(policy["private_package_bootstrap"] == {
+        "status": "SOURCE_ONLY_OWNER_BOOTSTRAP_REQUIRED",
+        "default_disabled": True,
+        "explicit_manual_dispatch_only": True,
+        "first_attempt_only": True,
+        "independent_owner_absence_check_required": True,
+        "api_404_alone_proves_absence": False,
+        "synthetic_marker_only": True,
+        "private_application_bytes_allowed": False,
+        "positive_private_identity_after_push_required": True,
+        "production_pointer_or_intent_allowed": False,
+        "automatic_permission_change_allowed": False,
+        "automatic_retry_allowed": False,
+    }, "private package bootstrap policy drift")
 
     boundaries = policy["boundaries"]
     for key in (
@@ -258,10 +294,20 @@ def validate_reusable_workflow(text: str) -> None:
         "JOB_CONTEXT_JSON: ${{ toJSON(job) }}",
         "workflow_repository",
         "workflow_sha",
+        "REPOSITORY_PRIVATE: ${{ toJSON(github.event.repository.private) }}",
+        '--publication-repository-private "${REPOSITORY_PRIVATE}"',
         "repository: ${{ steps.shared_identity.outputs.repository }}",
         "ref: ${{ steps.shared_identity.outputs.sha }}",
         "environment: production",
         "group: simple-deploy-${{ needs.validate.outputs.target_alias }}",
+        "private_bootstrap_image:",
+        "if: inputs.private_bootstrap_image == ''",
+        "if: inputs.private_bootstrap_image != ''",
+        "bootstrap-plan",
+        "FROM scratch",
+        "Verify exact private candidate and both audit inventories",
+        "Prove existing private package and publish audited candidate",
+        "rozkalns.simple-deploy.private-candidate.v1",
         "cancel-in-progress: false",
         "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
         "--metadata-file",
@@ -345,6 +391,7 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, help="validate one consumer manifest")
     parser.add_argument("--expected-repository", help="bind manifest to the caller repository")
     parser.add_argument("--github-output", type=Path, help="append validated public-safe manifest outputs")
+    parser.add_argument("--publication-repository-private", help="trusted event private boolean for publication admission")
     args = parser.parse_args()
 
     try:
@@ -354,6 +401,8 @@ def main() -> int:
         if args.manifest:
             manifest = load_object(args.manifest)
             outputs = validate_manifest(manifest, args.expected_repository)
+            if args.publication_repository_private is not None:
+                validate_publication_profile(outputs, args.publication_repository_private)
             if args.github_output:
                 write_github_outputs(args.github_output, outputs)
             print("SIMPLE_DEPLOY_CONSUMER_MANIFEST=PASS")

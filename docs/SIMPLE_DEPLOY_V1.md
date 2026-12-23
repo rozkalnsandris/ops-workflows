@@ -226,6 +226,8 @@ The shared public baseline does not accept, generate, rotate, copy or expose pri
 
 Package visibility itself is repository/package configuration and is not mutated by SIMPLE-DEPLOY source adoption.
 
+The private extension is specified in [SIMPLE-DEPLOY PRIVATE design](SIMPLE_DEPLOY_PRIVATE_V1.md). The private lane can prepare an audited exact-SHA candidate for an existing verified private package, subject to a reviewed canary. Private production promotion is disabled. A private candidate receipt is not a deployment intent; shared source adoption never activates a consumer.
+
 ## 12. Failure semantics
 
 Before registry mutation, validation failures leave the release unpromoted and fail closed.
